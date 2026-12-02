@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>插件管理器 · Vela 风格预览</title>
+<style>
+  /* 与 workbuddy 面板 WB_CSS 同一套 Vela 设计语言 */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0b1220; color: #e2e8f0;
+    font-family: "Noto Sans CJK SC", "Noto Sans", system-ui, sans-serif;
+    width: 420px; padding: 10px 12px 18px;
+  }
+  .page-title { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 700; color: #e2e8f0; padding: 2px 2px 10px; }
+  .hint { font-size: 10.5px; line-height: 1.5; color: #64748b; padding: 2px 2px 10px; }
+  .bar { display: flex; gap: 8px; margin-bottom: 8px; }
+  .btn {
+    background: rgba(255,255,255,0.08); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: all .14s ease;
+  }
+  .btn:hover { background: rgba(255,255,255,0.14); }
+  .section-title { font-size: 11px; font-weight: 700; color: #94a3b8; letter-spacing: .4px; margin: 12px 2px 7px; }
+  .row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 10px; border-radius: 9px; margin-bottom: 6px; cursor: pointer;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
+  }
+  .row.sel { background: rgba(26,159,255,0.16); border-color: rgba(56,189,248,0.65); }
+  .row .name { font-size: 12.5px; font-weight: 700; color: #fff; }
+  .row .name.important { color: #ffd166; }
+  .chip { margin-left: 6px; font-size: 9.5px; font-weight: 700; color: #1c1e24; background: #ffd166; border-radius: 7px; padding: 1px 6px; }
+  .desc { font-size: 10.5px; line-height: 1.5; color: #94a3b8; margin-top: 3px;
+          display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+          white-space: normal; word-break: break-word; }
+  .desc.off { color: #64748b; }
+  .grow { flex: 1; min-width: 0; }
+  .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sw-btn { background: transparent; border: none; padding: 2px; flex-shrink: 0; cursor: pointer; border-radius: 10px; }
+  .sw-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(56,189,248,0.75); }
+  .sw { width: 36px; height: 20px; border-radius: 10px; padding: 2px; display: flex; align-items: center;
+        background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.16); }
+  .sw.on { background: #38bdf8; border-color: rgba(255,255,255,0.45); justify-content: flex-end; }
+  .knob { width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+  .confirm { display: flex; gap: 6px; flex-shrink: 0; }
+  .btn.primary { background: #1a9fff; color: #fff; border-color: #38bdf8; }
+  .desc-card {
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 9px; padding: 10px 12px;
+  }
+  .desc-name { font-size: 13px; font-weight: 700; color: #ffd166; }
+  .desc-meta { font-size: 10.5px; color: #94a3b8; margin-top: 3px; }
+  .desc-body { font-size: 11.5px; color: #cbd5e1; line-height: 1.55; margin-top: 7px; }
+  .desc-warn { font-size: 10.5px; color: #e0b040; margin-top: 7px; }
+  .note {
+    margin-top: 14px; padding: 10px 12px; border: 1px dashed rgba(255,255,255,0.14);
+    border-radius: 9px; color: #64748b; font-size: 10.5px; line-height: 1.8;
+  }
+  .tag { color: #38bdf8; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="page-title">
+    <svg viewBox="0 0 384 512" width="13" height="17" fill="#38bdf8"><path transform="translate(192 256) rotate(45) scale(0.62) translate(-192 -256)" d="M320,32a32,32,0,0,0-64,0v96h64Zm48,128H16A16,16,0,0,0,0,176v32a16,16,0,0,0,16,16H32v32A160.07,160.07,0,0,0,160,412.8V512h64V412.8A160.07,160.07,0,0,0,352,256V224h16a16,16,0,0,0,16-16V176A16,16,0,0,0,368,160ZM128,32a32,32,0,0,0-64,0v96h64Z"/></svg>
+    <span>插件管理器</span>
+  </div>
+  <div class="bar">
+    <div class="btn">← 返回</div>
+    <div class="btn">刷新列表</div>
+  </div>
+  <div class="hint">每一行是一个插件：名称+介绍占满剩余宽度，关闭开关=彻底停用它的全部功能，打开即恢复（改配置并重启插件加载器，约 2 秒）。黄色=特别重要。插件管理器自身不出现在列表里。</div>
+
+  <div class="section-title">已安装的插件（9）</div>
+
+  <div class="row sel">
+    <div class="grow">
+      <div class="name important">Armada Control<span class="chip">★ 特别重要</span></div>
+      <div class="desc">ArmadaOS 系统控制：电源与休眠策略、按键/手柄映射、设备级设置。</div>
+    </div>
+    <div class="sw-btn"><div class="sw on"><div class="knob"></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="grow">
+      <div class="name important">Decky Clash<span class="chip">★ 特别重要</span></div>
+      <div class="desc">Clash/mihomo 代理面板：订阅、分流规则、TUN 模式。掌机访问 GitHub 等站点的加速/分流规则在这里维护。</div>
+    </div>
+    <div class="sw-btn"><div class="sw on"><div class="knob"></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="grow">
+      <div class="name important">WorkBuddy<span class="chip">★ 特别重要</span></div>
+      <div class="desc">WorkBuddy 设备助手：对话式运维、备份、手机文件收发、本地经验库与自动化任务。</div>
+    </div>
+    <div class="confirm">
+      <div class="btn primary">确认停用</div>
+      <div class="btn">取消</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="grow">
+      <div class="name">Vela</div>
+      <div class="desc">Vela 中文版：骁龙 NPU 按游戏超分（FSR4-NPU / SGSR3）与插帧，含系统文件包一键安装、游戏排除列表与面板汉化。</div>
+    </div>
+    <div class="sw-btn"><div class="sw on"><div class="knob"></div></div></div>
+  </div>
+
+  <div class="row">
+    <div class="grow">
+      <div class="name">UU加速器</div>
+      <div class="desc off">UU 加速器：联机游戏网络加速（含 cgroup 与 DNS 转发兼容组件）。</div>
+    </div>
+    <div class="sw-btn"><div class="sw"><div class="knob"></div></div></div>
+  </div>
+
+  <div class="section-title">插件介绍</div>
+  <div class="desc-card">
+    <div class="desc-name">Armada Control ★特别重要</div>
+    <div class="desc-meta">v0.1.0 · Armada · 已启用</div>
+    <div class="desc-body">ArmadaOS 系统控制：电源与休眠策略、按键/手柄映射、设备级设置。</div>
+    <div class="desc-warn">⚠ 特别重要：停用会让上述功能全部失效，所以停用前会要求再确认一次。</div>
+  </div>
+
+  <div class="note">
+    预览说明：入口按钮叫「插件管理器」，前置图标就是 Decky 侧边栏的插件图标（FaPlug，路径逐字节取自 decky 前端包）。这是插件管理器面板的实际样式（Vela 设计语言：深底、青蓝强调、手柄焦点光环）。
+    开关按钮不再有外框，只保留胶囊开关本身；名称+介绍占满剩余宽度（介绍最多两行，超出省略）。
+    列表不含「插件管理器」自身；排序时它保持原位不动。
+    列表按「特别重要优先」排序；点行=选中（底部完整介绍跟随），点开关=切换。
+    特别重要插件停用时开关位变成 <span class="tag">确认停用 / 取消</span> 双按钮（示例中 WorkBuddy 行）。
+    后端实测：插件枚举、停用/启用往返、路径注入拦截均通过。
+  </div>
+</body>
+</html>
