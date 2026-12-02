@@ -91,6 +91,21 @@ def plugins_state_sync():
     return {"ok": True, "items": items}
 
 
+
+def loader_restart_sync():
+    """用户显式要求时才重启加载器；延迟 5 秒，避开面板存活期。"""
+    try:
+        r = subprocess.run(
+            ["systemd-run", "--collect", "--unit=wb-pmrestart",
+             "--on-active=5", "/usr/bin/systemctl", "restart", "plugin_loader"],
+            check=False, capture_output=True, timeout=8)
+        if r.returncode != 0:
+            return {"ok": False, "error": "调度失败: " + (r.stderr or b"").decode("utf-8", "replace")[:200]}
+        return {"ok": True, "note": "5 秒后重启加载器，面板会自动关闭"}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
+
+
 def plugin_toggle_sync(folder, enable):
     """彻底停用/启用插件：改名 plugin.json（加载器只在启动时扫描），再调度重启加载器生效。"""
     name = str(folder or "")
@@ -110,21 +125,9 @@ def plugin_toggle_sync(folder, enable):
             return {"ok": False,
                     "error": "权限不足，无法改名 plugin.json（需以 root 运行：plugin.json 的 flags 要含 \"root\"）"}
         return {"ok": False, "error": str(exc)}
-    # 加载器无热卸载，必须重启才「完全关闭」；systemd-run 脱离本进程树延迟触发，
-    # 避免重启把未返回的调用一起杀掉
-    restarted = False
-    for unit in ("wb-pmtoggle", "wb-pmtoggle-%d" % int(time.time())):
-        try:
-            r = subprocess.run(
-                ["systemd-run", "--collect", "--unit=" + unit,
-                 "--on-active=2", "/usr/bin/systemctl", "restart", "plugin_loader"],
-                check=False, capture_output=True, timeout=8)
-            restarted = r.returncode == 0
-        except Exception:  # noqa: BLE001
-            restarted = False
-        if restarted:
-            break
-    return {"ok": True, "id": name, "enabled": bool(enable), "restarting": restarted}
+    # 不再自动重启加载器：面板开着时重启会让 Steam 界面崩掉。
+    # 只标记 needs_restart，由用户点「重启加载器生效」再触发（延迟 5 秒，等面板关掉）。
+    return {"ok": True, "id": name, "enabled": bool(enable), "needs_restart": True}
 
 
 def _loader_settings_path():
@@ -202,7 +205,7 @@ def plugin_reorder_sync(order):
     for unit in ("wb-pmorder", "wb-pmorder-%d" % int(time.time())):
         try:
             r = subprocess.run(
-                ["systemd-run", "--collect", "--unit=" + unit, "--on-active=2", "/bin/sh", "-c",
+                ["systemd-run", "--collect", "--unit=" + unit, "--on-active=8", "/bin/sh", "-c",
                  "systemctl stop plugin_loader; sleep 1; python3 " + ORDER_APPLY + "; systemctl start plugin_loader"],
                 check=False, capture_output=True, timeout=8)
             restarted = r.returncode == 0
@@ -214,6 +217,10 @@ def plugin_reorder_sync(order):
 
 
 class Plugin:
+    async def loader_restart(self):
+        return await asyncio.to_thread(loader_restart_sync)
+
+
     async def plugins_list(self):
         return await asyncio.to_thread(plugins_state_sync)
 
