@@ -1,5 +1,8 @@
 # decky-plugin-manager · Decky 插件管理器
 
+[![release](https://img.shields.io/github/v/release/wann1216/decky-plugin-manager?label=release)](https://github.com/wann1216/decky-plugin-manager/releases/latest)
+[![license](https://img.shields.io/github/license/wann1216/decky-plugin-manager)](LICENSE)
+
 > **仓库地址**：https://github.com/wann1216/decky-plugin-manager  
 > 配套项目：[workbuddy-decky](https://github.com/wann1216/workbuddy-decky)
 
@@ -45,6 +48,19 @@ Decky Loader **没有原生的「禁用插件」功能**：装了就一直在，
 ---
 
 ## 三、安装
+
+### 方式 0：下载 Release 包（最省事）
+
+[v1.0.1 Release](https://github.com/wann1216/decky-plugin-manager/releases/tag/v1.0.1) → 下载 `plugin-manager-v1.0.1.zip`（26 KB）
+
+```sh
+unzip plugin-manager-v1.0.1.zip -d ~/homebrew/plugins/plugin-manager
+sudo systemctl restart plugin_loader
+```
+
+zip 里是插件根目录的内容（`main.py` / `dist/` / `plugin.json` / `package.json` / `assets/`），
+解到 `plugin-manager` 目录下即可。**先确认 `plugin.json` 里有 `"flags": ["root"]`**——
+没有它开关会全部静默失败（见 §五 第 8 条）。
 
 ### 方式 A：直接拷目录（推荐）
 
