@@ -106,6 +106,9 @@ def plugin_toggle_sync(folder, enable):
         elif not enable and pj.exists():
             pj.rename(dis)
     except OSError as exc:  # noqa: BLE001
+        if isinstance(exc, PermissionError) or "Permission denied" in str(exc):
+            return {"ok": False,
+                    "error": "权限不足，无法改名 plugin.json（需以 root 运行：plugin.json 的 flags 要含 \"root\"）"}
         return {"ok": False, "error": str(exc)}
     # 加载器无热卸载，必须重启才「完全关闭」；systemd-run 脱离本进程树延迟触发，
     # 避免重启把未返回的调用一起杀掉

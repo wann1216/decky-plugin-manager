@@ -122,6 +122,10 @@ install.sh                # 掌机端一键安装
    `!important` 同优先级覆盖（见 `dist/index.js` 的 `WB_CSS`）。
 7. **`plugin.json` 的 `name` 必须与 `manifest.name` 一致**：loader 按 `name` 路由 callable 与面板，
    两者不同会出现「插件在但面板空白 / 调不到后端」。
+8. **必须声明 `"flags": ["root"]`**：Decky 只给带 `root` 标志的插件跑 root 进程，其余跑在非特权用户下。
+   本插件要改名 root 属主的 `plugin.json`，没有这个标志时**所有开关都会静默失败**
+   （`Permission denied: .../plugin.json -> .../plugin.json.disabled`，界面无任何提示）。
+   判断方法：`ps -ef | grep main.py` 看本插件进程的属主是不是 `root`。
 
 ---
 
