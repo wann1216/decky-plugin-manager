@@ -16,6 +16,7 @@ const definePlugin = (fn) => (...args) => fn(...args);
 const pluginsList = callable("plugins_list");
 const pluginToggle = callable("plugin_toggle");
 const pluginReorder = callable("plugin_reorder");
+const loaderRestart = callable("loader_restart");
 
 const PLUGIN_TITLE = "插件管理器";
 
@@ -224,6 +225,7 @@ function PMPanel() {
     SP_REACT.useEffect(() => { void load(); }, []);
 
     const doToggle = async (it, enable) => {
+        try { window.__wbNeedRestart = true; } catch (e) {}
         setConfirm(null);
         setBusy(it.id);
         try {
@@ -331,6 +333,21 @@ function PMPanel() {
             SP_JSX.jsxs(DFL.PanelSection, {
                 title: "插件管理器",
                 children: [
+                    SP_JSX.jsx(DFL.PanelSectionRow, {
+                        children: SP_JSX.jsxs("div", {style: {padding: "6px 8px", borderRadius: 8, background: "rgba(252,211,77,0.12)", border: "1px solid rgba(252,211,77,0.4)"}, children: [
+                            SP_JSX.jsx("div", {style: {fontSize: 12, color: "#fcd34d", marginBottom: 6}, children: "插件开关改动后需重启加载器生效。直接关面板不会再触发重启，也就不会把 Steam 搞崩。"}),
+                            SP_JSX.jsx("button", {
+                                style: {padding: "5px 12px", borderRadius: 6, background: "#f59e0b", color: "#111", border: "none", fontWeight: 700, cursor: "pointer"},
+                                onClick: async () => {
+                                    try {
+                                        const r = await loaderRestart();
+                                        if (r && r.note) { try { toaster.toast({title: "插件管理器", body: r.note, duration: 5000}); } catch (e) {} }
+                                    } catch (e) {}
+                                },
+                                children: "立即重启生效（面板会关闭）"
+                            })
+                        ] })
+                    }),
                     SP_JSX.jsx(DFL.PanelSectionRow, {
                         children: SP_JSX.jsxs("div", {style: {display: "flex", gap: 8, alignItems: "center"}, children: [
                             SP_JSX.jsx(PluginIcon, {size: 15}),
