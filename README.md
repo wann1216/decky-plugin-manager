@@ -3,7 +3,7 @@
 [![release](https://img.shields.io/github/v/release/wann1216/decky-plugin-manager?label=release)](https://github.com/wann1216/decky-plugin-manager/releases/latest)
 [![license](https://img.shields.io/github/license/wann1216/decky-plugin-manager)](LICENSE)
 
-> **仓库地址**：https://github.com/wann1216/decky-plugin-manager  
+> **仓库地址**：https://github.com/wann1216/decky-plugin-manager
 > 配套项目：[workbuddy-decky](https://github.com/wann1216/workbuddy-decky)
 
 在 Decky Loader 的侧边栏里多出一个「插件管理器」入口：**一行一个插件 + 一个胶囊开关**，
@@ -14,6 +14,29 @@
 
 ---
 
+## 更新记录
+
+### v1.0.2（2026-12-02）— 修复「关面板导致 Steam 崩溃重启」
+
+**现象**：打开插件管理器后，一关面板 Steam 就死机重启。
+
+**根因**：切换插件开关后，旧实现用 `systemd-run --on-active=2` **2 秒后自动重启 `plugin_loader`**。
+Decky 的加载器只在启动时扫描 `plugin.json`，所以开关要生效确实得重启；但 2 秒的延迟太短，
+和「你随手关面板」撞在一起——加载器重启会强制卸载所有插件界面，连带把正在存活的 QAM 面板拆掉，
+Steam 的 CEF 界面随之崩溃、整个 Steam 重启。
+
+**修复**（三处）：
+
+| # | 改动 | 效果 |
+|---|---|---|
+| 1 | 切换开关**不再自动重启**，只改名并返回 `needs_restart` | 关面板完全无动作，不再崩 |
+| 2 | 面板顶部新增「**立即重启生效**」按钮，**延迟 5 秒**执行 | 你显式触发，且等面板关掉后再重启 |
+| 3 | 插件排序的重启延迟 `2s → 8s` | 避开关面板时间窗 |
+
+> 代价：改了开关后**需手动点一次「立即重启生效」**才真正生效。拿便利换稳定性。
+
+---
+
 ## 一、它解决什么问题
 
 Decky Loader **没有原生的「禁用插件」功能**：装了就一直在，插件崩了、占内存、和别的插件打架，
@@ -21,13 +44,14 @@ Decky Loader **没有原生的「禁用插件」功能**：装了就一直在，
 
 | 操作 | 实际做的事 |
 |---|---|
-| 关掉开关 | `plugin.json` → `plugin.json.disabled`，再延迟 2 秒重启 `plugin_loader` |
-| 打开开关 | `plugin.json.disabled` → `plugin.json`，同样重启加载器 |
+| 关掉开关 | `plugin.json` → `plugin.json.disabled`，标记待重启（**不自动重启**） |
+| 打开开关 | `plugin.json.disabled` → `plugin.json`，同样标记待重启 |
+| 点「立即重启生效」 | 延迟 5 秒重启 `plugin_loader`，开关生效 |
 | 调整顺序 | 写 `~/homebrew/settings/loader.json` 的 `pluginOrder`（= 侧边栏顺序） |
 
-因为 loader 只在启动时扫描 `plugin.json`、而且没有热卸载，所以「彻底停用」必然伴随一次重启
-（约 2 秒，面板会闪一下回来）。重启用 `systemd-run --on-active=2` 拉起，脱离插件自身进程树，
-避免重启把还没返回的调用一起杀掉。
+因为 loader 只在启动时扫描 `plugin.json`、而且没有热卸载，所以「彻底停用」必然伴随一次重启。
+**重启由你显式触发**（点按钮），延迟 5 秒后用 `systemd-run` 在独立 unit 里执行，
+既脱离插件自身进程树、也避开面板存活期。
 
 ---
 
@@ -51,10 +75,10 @@ Decky Loader **没有原生的「禁用插件」功能**：装了就一直在，
 
 ### 方式 0：下载 Release 包（最省事）
 
-[v1.0.1 Release](https://github.com/wann1216/decky-plugin-manager/releases/tag/v1.0.1) → 下载 `plugin-manager-v1.0.1.zip`（26 KB）
+[最新 Release](https://github.com/wann1216/decky-plugin-manager/releases/latest) → 下载 `plugin-manager-v*.zip`
 
 ```sh
-unzip plugin-manager-v1.0.1.zip -d ~/homebrew/plugins/plugin-manager
+unzip plugin-manager-v*.zip -d ~/homebrew/plugins/plugin-manager
 sudo systemctl restart plugin_loader
 ```
 
@@ -100,7 +124,7 @@ rm -rf ~/homebrew/plugins/plugin-manager && sudo systemctl restart plugin_loader
 ## 四、仓库结构
 
 ```
-main.py                  # 后端：枚举插件 / 停用启用 / 写排序
+main.py                  # 后端：枚举插件 / 停用启用 / 写排序 / 显式重启
 dist/index.js            # 前端：面板 UI（Decky 前端包已内置 React 等，不需要 node_modules）
 plugin.json              # Decky 插件清单（name = 「插件管理器」）
 package.json
@@ -116,8 +140,9 @@ install.sh                # 掌机端一键安装
 | 方法 | 参数 | 返回 |
 |---|---|---|
 | `plugins_list` | — | `{ok, items:[{id,name,version,author,enabled,important,desc}]}` |
-| `plugin_toggle` | `folder, enable` | `{ok, id, enabled, restarting}` |
+| `plugin_toggle` | `folder, enable` | `{ok, id, enabled, needs_restart}` |
 | `plugin_reorder` | `order:[id…]` | `{ok, order:[name…], restarting}` |
+| `loader_restart` | — | `{ok, note}`（延迟 5 秒重启加载器） |
 
 `items` 已按 `loader.json` 的 `pluginOrder` 排序，未登记的新插件排在后面。
 
@@ -129,16 +154,18 @@ install.sh                # 掌机端一键安装
    `$UNPRIVILEGED_PATH/plugins` → `/var/home/<user>/homebrew/plugins` → `~/homebrew/plugins` 三级兜底。
 2. **停用必须重启**：只改文件名不会立刻生效（loader 启动时才扫描，也没有热卸载接口）。
 3. **重启不能自杀**：插件自己在 loader 进程里，直接 `systemctl restart plugin_loader` 会把未返回的
-   RPC 一起杀掉 → 用 `systemd-run --collect --on-active=2` 延迟到独立 unit 里执行。
-4. **排序会被写回冲掉**：loader 退出时会把内存里的 `pluginOrder` 写回文件，所以必须在
+   RPC 一起杀掉 → 用 `systemd-run --collect --on-active=5` 延迟到独立 unit 里执行。
+4. **重启不能撞关面板**：延迟太短（2 秒）时，用户操作完顺手关面板，正好撞上加载器重启 →
+   强制卸载 QAM 面板 → Steam CEF 崩溃。所以改成**手动触发 + 5 秒延迟**，排序路径放宽到 8 秒。
+5. **排序会被写回冲掉**：loader 退出时会把内存里的 `pluginOrder` 写回文件，所以必须在
    「stop → 写 → start」的窗口内改，同样通过 `systemd-run` 延迟执行。
-5. **隐藏自己不能破坏排序**：`plugin_reorder` 收到的清单里没有插件管理器，兜底补全时按
+6. **隐藏自己不能破坏排序**：`plugin_reorder` 收到的清单里没有插件管理器，兜底补全时按
    `loader.json` 里的原 index 插回，而不是追加到末尾。
-6. **禁用按钮别被焦点样式刷白**：Decky 的 `.gpfocus` 会强制改背景，自定义禁用/无框样式必须带
+7. **禁用按钮别被焦点样式刷白**：Decky 的 `.gpfocus` 会强制改背景，自定义禁用/无框样式必须带
    `!important` 同优先级覆盖（见 `dist/index.js` 的 `WB_CSS`）。
-7. **`plugin.json` 的 `name` 必须与 `manifest.name` 一致**：loader 按 `name` 路由 callable 与面板，
+8. **`plugin.json` 的 `name` 必须与 `manifest.name` 一致**：loader 按 `name` 路由 callable 与面板，
    两者不同会出现「插件在但面板空白 / 调不到后端」。
-8. **必须声明 `"flags": ["root"]`**：Decky 只给带 `root` 标志的插件跑 root 进程，其余跑在非特权用户下。
+9. **必须声明 `"flags": ["root"]`**：Decky 只给带 `root` 标志的插件跑 root 进程，其余跑在非特权用户下。
    本插件要改名 root 属主的 `plugin.json`，没有这个标志时**所有开关都会静默失败**
    （`Permission denied: .../plugin.json -> .../plugin.json.disabled`，界面无任何提示）。
    判断方法：`ps -ef | grep main.py` 看本插件进程的属主是不是 `root`。
@@ -147,7 +174,9 @@ install.sh                # 掌机端一键安装
 
 ## 六、已知限制
 
-- 停用/启用、保存排序都会重启一次 `plugin_loader`（约 2 秒），期间面板会短暂断开，属正常现象。
+- 停用/启用需要**手动点一次「立即重启生效」**（延迟 5 秒），期间面板会短暂断开，属正常现象。
+  这是 v1.0.2 为修「关面板崩 Steam」做的取舍。
+- 保存排序仍会自动重启一次（延迟 8 秒）。
 - 「特别重要」名单写死在 `main.py` 的 `PM_IMPORTANT`（`workbuddy` / `armada-control` / `DeckyClash` / 本插件），
   想加自己的插件改这个 dict 即可。
 - 插件介绍文案在 `PM_DESC` 里维护，未登记的插件回落到 `plugin.json` 的 `publish.description`。
