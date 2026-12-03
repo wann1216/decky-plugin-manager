@@ -334,10 +334,10 @@ function PMPanel() {
                 title: "插件管理器",
                 children: [
                     SP_JSX.jsx(DFL.PanelSectionRow, {
-                        children: SP_JSX.jsxs("div", {style: {padding: "6px 8px", borderRadius: 8, background: "rgba(252,211,77,0.12)", border: "1px solid rgba(252,211,77,0.4)"}, children: [
+                        children: SP_JSX.jsxs("div", {style: {padding: "6px 8px", borderRadius: 8, background: "rgba(252,211,77,0.12)", border: "1px solid rgba(252,211,77,0.4)", marginBottom: 12}, children: [
                             SP_JSX.jsx("div", {style: {fontSize: 12, color: "#fcd34d", marginBottom: 6}, children: "插件开关改动后需重启加载器生效。直接关面板不会再触发重启，也就不会把 Steam 搞崩。"}),
-                            SP_JSX.jsx("button", {
-                                style: {padding: "5px 12px", borderRadius: 6, background: "#f59e0b", color: "#111", border: "none", fontWeight: 700, cursor: "pointer"},
+                            SP_JSX.jsx(WbBtn, {
+                                style: {background: "#f59e0b", color: "#111", fontWeight: 700, border: "1px solid #d97706", width: "100%", marginTop: 6},
                                 onClick: async () => {
                                     try {
                                         const r = await loaderRestart();
