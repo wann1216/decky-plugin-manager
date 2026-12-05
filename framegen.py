@@ -82,8 +82,12 @@ def _proc_running(patterns):
 
 
 def fg_status():
-    """谁"装了"、谁"还在生效"、有没有冲突。"""
-    items, active = [], 0
+    """谁"装了"、谁"正在生效"、有没有真正的冲突。
+
+    装着 ≠ 生效：Vulkan 隐式层要靠 enable_environment 变量才加载，插件停着时代码不执行；
+    所以只有「进程在跑」或「drop-in 真的改了指错」才算生效。
+    """
+    items, armed = [], 0
     for folder, spec in PROVIDERS.items():
         layers = _matches(spec["layers"])
         dropins = [str(DROPIN_DIR / d) for d in spec["dropins"] if (DROPIN_DIR / d).exists()]
@@ -91,22 +95,34 @@ def fg_status():
         for pat in spec["shm"]:
             shm.extend(glob.glob(pat))
         procs = _proc_running(spec["procs"])
-        on = bool(layers or dropins)
-        active += 1 if on else 0
+        # drop-in 是否真的把 gamescope 换走了
+        hijack = False
+        for d in dropins:
+            try:
+                if SYSTEM_GAMESCOPE not in Path(d).read_text(encoding="utf-8", errors="replace"):
+                    hijack = True
+            except OSError:
+                pass
+        on = bool(procs or shm or hijack)
+        armed += 1 if on else 0
         items.append({
             "folder": folder,
             "label": spec["label"],
             "installed": bool(layers or dropins),
+            "active": on,
+            "hijack": hijack,
             "layers": [os.path.basename(x) for x in layers],
             "dropins": [os.path.basename(x) for x in dropins],
             "shm": [os.path.basename(x) for x in shm],
             "processes": procs,
         })
+    installed = sum(1 for i in items if i["installed"])
     return {
         "providers": items,
-        "conflict": active > 1,
-        "active": active,
-        "hint": ("检测到 %d 个插帧提供者同时装着，游戏里可能互相抢 present" % active) if active > 1 else "",
+        "installed": installed,
+        "active": armed,
+        "conflict": armed > 1,
+        "hint": ("%d 个插帧插件正在同时生效，游戏里会互抢 present" % armed) if armed > 1 else "",
     }
 
 
