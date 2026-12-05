@@ -8,6 +8,11 @@ import subprocess
 import time
 from pathlib import Path
 
+try:
+    import framegen  # 插帧插件的彻底停用与冲突检测
+except ImportError:  # 打包时漏了文件也不该让整个插件起不来
+    framegen = None
+
 
 def _plugins_dir():
     # plugin_loader 以 root 运行，~ 可能指向 /root；按 UNPRIVILEGED_PATH → 绝对路径 → ~ 的顺序找
@@ -127,7 +132,15 @@ def plugin_toggle_sync(folder, enable):
         return {"ok": False, "error": str(exc)}
     # 不再自动重启加载器：面板开着时重启会让 Steam 界面崩掉。
     # 只标记 needs_restart，由用户点「重启加载器生效」再触发（延迟 5 秒，等面板关掉）。
-    return {"ok": True, "id": name, "enabled": bool(enable), "needs_restart": True}
+    cleaned = []
+    if not enable and framegen is not None:
+        # 插帧类插件：只改名 plugin.json 不够，层清单 / systemd drop-in / 共享内存仍在生效
+        try:
+            cleaned = framegen.purge(name) or []
+        except Exception:  # noqa: BLE001 - 清理失败也要放行停用
+            cleaned = []
+    return {"ok": True, "id": name, "enabled": bool(enable),
+            "needs_restart": True, "cleanup": cleaned}
 
 
 def _loader_settings_path():
@@ -229,6 +242,19 @@ class Plugin:
 
     async def plugin_reorder(self, order):
         return await asyncio.to_thread(plugin_reorder_sync, list(order or []))
+
+    async def fg_status(self):
+        """插帧提供者扫描：谁装着了、谁在生效、有没有多个同时存在。"""
+        if framegen is None:
+            return {"providers": [], "conflict": False, "active": 0, "hint": "framegen.py 缺失"}
+        return await asyncio.to_thread(framegen.fg_status)
+
+    async def fg_purge(self, folder):
+        """单独清理某个插帧插件留下的系统级痕迹（不清插件目录）。"""
+        if framegen is None:
+            return {"ok": False, "error": "framegen.py 缺失"}
+        done = await asyncio.to_thread(framegen.purge, str(folder or ""))
+        return {"ok": done is not None, "cleanup": done or [], "error": "" if done is not None else "不是插帧插件"}
 
     async def _unload(self):
         return True
