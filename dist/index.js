@@ -15,6 +15,7 @@ const definePlugin = (fn) => (...args) => fn(...args);
 
 const pluginsList = callable("plugins_list");
 const pluginToggle = callable("plugin_toggle");
+const fgStatus = callable("fg_status");
 const pluginReorder = callable("plugin_reorder");
 const loaderRestart = callable("loader_restart");
 
@@ -223,6 +224,12 @@ function PMPanel() {
         }).catch((e) => setMsg(String(e)));
     };
     SP_REACT.useEffect(() => { void load(); }, []);
+    SP_REACT.useEffect(() => {
+        // 插帧冲突自检：多个插帧层同时装着时提醒（它们会互抢 present）
+        fgStatus().then((r) => {
+            if (r && r.conflict) setMsg("⚠ " + r.hint + "，请只保留一个");
+        }).catch(() => {});
+    }, []);
 
     const doToggle = async (it, enable) => {
         try { window.__wbNeedRestart = true; } catch (e) {}
@@ -232,7 +239,8 @@ function PMPanel() {
             const r = await pluginToggle(it.id, enable);
             if (r && r.ok) {
                 setItems((xs) => xs.map((x) => (x.id === it.id ? Object.assign({}, x, {enabled: enable}) : x)));
-                setMsg((enable ? "已启用 " : "已停用 ") + it.name + "，2 秒后重启插件加载器生效…");
+                const cleaned = (r && r.cleanup && r.cleanup.length) ? (" · 已清理 " + r.cleanup.length + " 项插帧残留") : "";
+                setMsg((enable ? "已启用 " : "已停用 ") + it.name + cleaned + "，2 秒后重启插件加载器生效…");
             } else {
                 setMsg((r && r.error) || "操作失败");
             }
