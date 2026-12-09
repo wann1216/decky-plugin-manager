@@ -10,8 +10,8 @@
     "tags": [
       "utility"
     ],
-    "description": "一行行列出已安装的插件，开关一键彻底停用/启用，特别重要的黄色标注，底部显示功能介绍",
+    "description": "一行行列出已安装插件，开关一键停用/启用；有更新的插件显示 NEW 标记；新增显卡驱动与兼容层（Proton）版本检查与更新提醒。",
     "image": "assets/icon.png"
   },
-  "version": "1.0.2"
+  "version": "1.1.0"
 }

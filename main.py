@@ -229,6 +229,197 @@ def plugin_reorder_sync(order):
     return {"ok": True, "order": names, "restarting": restarted}
 
 
+
+# ===================== 版本与更新检查 =====================
+STORE_URL = "https://plugins.deckbrew.xyz/plugins"
+GE_LATEST_URL = "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest"
+CACHE_DIR = Path("/var/home/armada/.cache/plugin-manager")
+PLUGIN_CACHE = CACHE_DIR / "plugin-updates.json"
+SYS_CACHE = CACHE_DIR / "system-components.json"
+CACHE_TTL = 12 * 3600
+
+
+def _http_json(url, timeout=10):
+    import urllib.request
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "plugin-manager/1.1",
+        "Accept": "application/vnd.github+json",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def _cache_read(path):
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and time.time() - float(d.get("_ts") or 0) < CACHE_TTL:
+            return d
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _cache_write(path, data):
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        data = dict(data)
+        data["_ts"] = time.time()
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _clean_ver(v):
+    """version 文件里有时是「1796774395 experimental-11.0-...」，取最后一个可读串。"""
+    t = str(v or "").strip()
+    if not t:
+        return ""
+    parts = t.split()
+    for p in reversed(parts):
+        if any(ch.isalpha() for ch in p):
+            return p
+    return parts[-1]
+
+
+def _ver_key(v):
+    """把 2.1.2 / v1.0.3 / GE-Proton9-20 都拆成可比较的数字元组。"""
+    nums = re.findall(r"\d+", str(v or ""))
+    return tuple(int(n) for n in nums[:6]) or (0,)
+
+
+def plugins_updates_sync(force=False):
+    """已装插件的最新版本（Decky 商店），返回 {插件目录名: {latest, hasUpdate}}。"""
+    cached = None if force else _cache_read(PLUGIN_CACHE)
+    store = (cached or {}).get("store")
+    if not store:
+        try:
+            raw = _http_json(STORE_URL, timeout=12)
+            store = {}
+            for entry in raw if isinstance(raw, list) else []:
+                name = entry.get("name")
+                vers = entry.get("versions") or []
+                latest = vers[0].get("name") if vers and isinstance(vers[0], dict) else ""
+                if name and latest:
+                    store[name] = latest
+                    store[name.lower()] = latest
+            _cache_write(PLUGIN_CACHE, {"store": store})
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc), "updates": {}}
+
+    out = {}
+    try:
+        for d in PLUGINS_DIR.iterdir():
+            pj = d / "plugin.json"
+            if not pj.is_file():
+                continue
+            try:
+                meta = json.loads(pj.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            name, local = meta.get("name") or d.name, meta.get("version") or ""
+            if not local:
+                try:
+                    local = json.loads((d / "package.json").read_text(encoding="utf-8")).get("version") or ""
+                except Exception:  # noqa: BLE001
+                    local = ""
+            latest = store.get(d.name) or store.get(name) or store.get(d.name.lower()) or store.get(name.lower())
+            if latest and local and _ver_key(latest) > _ver_key(local):
+                out[d.name] = {"latest": latest, "current": local}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc), "updates": out}
+    return {"ok": True, "updates": out, "count": len(out)}
+
+
+def _gpu_component(force):
+    """显卡驱动：本地 mesa 版本 + dnf 可升级版本。"""
+    name, local = "Mesa Vulkan（freedreno）", ""
+    try:
+        r = subprocess.run(["rpm", "-q", "mesa-vulkan-drivers", "--qf", "%{VERSION}-%{RELEASE}"],
+                           capture_output=True, text=True, timeout=8)
+        if r.returncode == 0:
+            local = r.stdout.strip()
+    except Exception:  # noqa: BLE001
+        pass
+    latest = ""
+    if force:
+        try:
+            r = subprocess.run(["dnf", "-q", "check-update", "mesa-vulkan-drivers"],
+                               capture_output=True, text=True, timeout=90)
+            for line in (r.stdout or "").splitlines():
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "mesa-vulkan-drivers":
+                    latest = parts[1]
+        except Exception:  # noqa: BLE001
+            pass
+    return {"id": "gpu", "name": name, "current": local, "latest": latest,
+            "hasUpdate": bool(latest and _ver_key(latest) > _ver_key(local))}
+
+
+def _proton_components(prev_latest=""):
+    """兼容层：本机 Proton / GE 版本，GE 与 GitHub 最新 tag 比对。"""
+    items, ge_latest = [], ""
+    try:
+        ge_latest = _http_json(GE_LATEST_URL, timeout=10).get("tag_name") or ""
+    except Exception:  # noqa: BLE001
+        ge_latest = ""
+    if not ge_latest:
+        ge_latest = prev_latest or ""
+    roots = [Path("/var/home/armada/.steam/root/compatibilitytools.d"),
+             Path("/usr/share/steam/compatibilitytools.d")]
+    seen = set()
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for d in sorted(root.iterdir()):
+            if not d.is_dir() or d.name in seen or ".bak" in d.name:
+                continue
+            seen.add(d.name)
+            ver = d.name
+            for f in ("version", "compatibilitytool.vdf"):
+                try:
+                    txt = (d / f).read_text(encoding="utf-8", errors="replace")
+                    m = re.search(r'"?version"?\s*"?([\w.\-]+)', txt)
+                    if f == "version" and txt.strip():
+                        ver = txt.strip().splitlines()[0][:40]
+                        break
+                    if m:
+                        ver = m.group(1)
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+            ver = _clean_ver(ver)
+            is_ge = "GE-Proton" in d.name or "GE-Proton" in ver
+            has = bool(is_ge and ge_latest and _ver_key(ge_latest) > _ver_key(ver))
+            items.append({"id": d.name, "name": d.name, "current": ver,
+                          "latest": ge_latest if is_ge else "",
+                          "hasUpdate": has})
+    return items
+
+
+def system_components_sync(force=False):
+    """显卡驱动 + 兼容层。force=True 才会真的去查 dnf（较慢）。"""
+    cached = None if force else _cache_read(SYS_CACHE)
+    if cached and cached.get("components"):
+        return {"ok": True, "components": cached["components"], "cached": True}
+    prev_ge = ""
+    if cached:
+        for c in cached.get("components") or []:
+            if c.get("id") == "ge-proton" and c.get("latest"):
+                prev_ge = c["latest"]
+    comps = [_gpu_component(force)] + _proton_components(prev_ge)
+    if cached:
+        prev_map = {c.get("id"): c for c in (cached.get("components") or [])}
+        for c in comps:
+            if not c.get("latest"):
+                old = prev_map.get(c.get("id")) or {}
+                if old.get("latest"):
+                    c["latest"] = old["latest"]
+                    c["hasUpdate"] = _ver_key(c["latest"]) > _ver_key(c.get("current"))
+    if force:
+        _cache_write(SYS_CACHE, {"components": comps})
+    return {"ok": True, "components": comps, "cached": False}
+
+
 class Plugin:
     async def loader_restart(self):
         return await asyncio.to_thread(loader_restart_sync)
@@ -255,6 +446,13 @@ class Plugin:
             return {"ok": False, "error": "framegen.py 缺失"}
         done = await asyncio.to_thread(framegen.purge, str(folder or ""))
         return {"ok": done is not None, "cleanup": done or [], "error": "" if done is not None else "不是插帧插件"}
+
+
+    async def plugins_updates(self, force=False):
+        return await asyncio.to_thread(plugins_updates_sync, bool(force))
+
+    async def system_components(self, force=False):
+        return await asyncio.to_thread(system_components_sync, bool(force))
 
     async def _unload(self):
         return True

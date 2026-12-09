@@ -18,10 +18,29 @@ const pluginToggle = callable("plugin_toggle");
 const fgStatus = callable("fg_status");
 const pluginReorder = callable("plugin_reorder");
 const loaderRestart = callable("loader_restart");
+const pluginsUpdates = callable("plugins_updates");
+const systemComponents = callable("system_components");
 
 const PLUGIN_TITLE = "插件管理器";
 
 const WB_CSS = `
+.wb-new {
+  margin-left: 6px; font-size: 9px; font-weight: 800; letter-spacing: .4px;
+  color: #03151f; background: linear-gradient(135deg, #7dd3fc, #38bdf8);
+  border-radius: 999px; padding: 1px 6px; line-height: 14px; display: inline-block;
+  vertical-align: 1px;
+  box-shadow: 0 0 8px rgba(56,189,248,.55), inset 0 0 0 1px rgba(255,255,255,.35);
+}
+.wb-comp {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 9px;
+  background: linear-gradient(135deg, rgba(255,255,255,.10), rgba(255,255,255,.03));
+  border: 1px solid rgba(255,255,255,.10); margin-bottom: 6px;
+}
+.wb-comp:focus, .wb-comp.gpfocus { border-color: #fff; box-shadow: 0 0 12px rgba(56,189,248,.7); }
+.wb-ver {
+  font-size: 9.5px; color: #94a3b8; border: 1px solid rgba(255,255,255,.18);
+  border-radius: 999px; padding: 0 6px; line-height: 15px; flex-shrink: 0;
+}
 .wb-btn {
   transition: transform 90ms ease, box-shadow 90ms ease, background 90ms ease, border-color 90ms ease !important;
   outline: none !important;
@@ -213,6 +232,10 @@ function PMPanel() {
     const [confirm, setConfirm] = SP_REACT.useState(null);
     const [msg, setMsg] = SP_REACT.useState("");
     const [sortMode, setSortMode] = SP_REACT.useState(false);
+    const [updates, setUpdates] = SP_REACT.useState({});
+    const [comps, setComps] = SP_REACT.useState([]);
+    const [sysBusy, setSysBusy] = SP_REACT.useState(false);
+    const [sysMsg, setSysMsg] = SP_REACT.useState("");
 
     const load = () => {
         setMsg("");
@@ -224,6 +247,30 @@ function PMPanel() {
         }).catch((e) => setMsg(String(e)));
     };
     SP_REACT.useEffect(() => { void load(); }, []);
+    SP_REACT.useEffect(() => {
+        // 更新检查走后台：不阻塞列表显示
+        pluginsUpdates(false).then((r) => {
+            if (r && r.ok) setUpdates(r.updates || {});
+        }).catch(() => {});
+        systemComponents(false).then((r) => {
+            if (r && r.ok) setComps(r.components || []);
+        }).catch(() => {});
+    }, []);
+    const checkUpdates = async () => {
+        setSysBusy(true); setSysMsg("正在查询…");
+        try {
+            const [pu, sc] = await Promise.all([pluginsUpdates(true), systemComponents(true)]);
+            if (pu && pu.ok) { setUpdates(pu.updates || {}); }
+            if (sc && sc.ok) { setComps(sc.components || []); }
+            const n = (pu && pu.count) || 0;
+            const m = (sc && sc.components || []).filter((c) => c.hasUpdate).length;
+            setSysMsg("插件 " + n + " 个可更新 · 系统组件 " + m + " 项可更新");
+        } catch (e) {
+            setSysMsg(String(e));
+        } finally {
+            setSysBusy(false);
+        }
+    };
     SP_REACT.useEffect(() => {
         // 插帧冲突自检：多个插帧层同时装着时提醒（它们会互抢 present）
         fgStatus().then((r) => {
@@ -295,6 +342,7 @@ function PMPanel() {
                     whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"
                 }, children: [
                     it.name,
+                    updates[it.id] ? SP_JSX.jsx("span", {className: "wb-new", children: "NEW"}) : null,
                     it.important ? SP_JSX.jsx("span", {style: {
                         marginLeft: 6, fontSize: 9.5, fontWeight: 700, color: "#1c1e24",
                         background: "#ffd166", borderRadius: 7, padding: "1px 6px"
@@ -304,7 +352,10 @@ function PMPanel() {
                     fontSize: 10.5, lineHeight: 1.5, color: it.enabled ? "#94a3b8" : "#64748b", marginTop: 3,
                     wordBreak: "break-word", overflow: "hidden",
                     display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical"
-                }, children: it.desc || ("v" + (it.version || "?") + " · " + (it.author || "未知作者") + " · " + (it.enabled ? "已启用" : "已停用"))})
+                }, children: it.desc || ("v" + (it.version || "?") + " · " + (it.author || "未知作者") + " · " + (it.enabled ? "已启用" : "已停用"))}),
+                updates[it.id] ? SP_JSX.jsx("div", {style: {
+                    fontSize: 9.5, color: "#38bdf8", marginTop: 2
+                }, children: "可更新：v" + updates[it.id].current + " → v" + updates[it.id].latest}) : null
             ]}),
             sortMode
                 ? SP_JSX.jsxs("div", {style: {display: "flex", gap: 6, flexShrink: 0}, children: [
@@ -378,6 +429,39 @@ function PMPanel() {
                 children: items.length
                     ? rows
                     : SP_JSX.jsx(DFL.PanelSectionRow, {children: SP_JSX.jsx("div", {style: hintStyle, children: "没有发现插件"})})
+            }),
+            SP_JSX.jsxs(DFL.PanelSection, {
+                title: "系统组件与更新" + (comps.filter((c) => c.hasUpdate).length ? "（" + comps.filter((c) => c.hasUpdate).length + " 项可更新）" : ""),
+                children: [
+                    SP_JSX.jsx(DFL.PanelSectionRow, {
+                        children: SP_JSX.jsx(WbBtn, {busy: sysBusy, onClick: () => void checkUpdates(), children: sysBusy ? "检查中…" : "检查更新"})
+                    }),
+                    SP_JSX.jsx(DFL.PanelSectionRow, {
+                        children: SP_JSX.jsx("div", {style: {
+                            fontSize: 10.5, color: "#94a3b8", lineHeight: 1.55, whiteSpace: "normal", wordBreak: "break-word"
+                        }, children: sysMsg || "显卡驱动 / 兼容层（Proton）：NEW 表示上游有新版"})
+                    }),
+                    comps.length
+                        ? comps.map((c) => SP_JSX.jsxs("div", {className: "wb-comp", children: [
+                            SP_JSX.jsxs("div", {style: {flex: 1, minWidth: 0}, children: [
+                                SP_JSX.jsxs("div", {style: {
+                                    fontSize: 12, fontWeight: 700, color: "#ffffff",
+                                    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"
+                                }, children: [
+                                    c.id === "gpu" ? "显卡驱动" : "兼容层",
+                                    " · ",
+                                    c.name,
+                                    c.hasUpdate ? SP_JSX.jsx("span", {className: "wb-new", children: "NEW"}) : null
+                                ]}),
+                                SP_JSX.jsx("div", {style: {fontSize: 9.5, color: "#94a3b8", marginTop: 2}, children:
+                                    "当前 " + (c.current || "?")
+                                    + (c.latest ? (" · 上游 " + c.latest) : "")
+                                    + (c.hasUpdate ? " · 可更新" : (c.latest ? " · 已是最新" : ""))})
+                            ]}),
+                            SP_JSX.jsx("span", {className: "wb-ver", children: c.id === "gpu" ? "GPU" : "Proton"})
+                        ]}, c.id))
+                        : SP_JSX.jsx(DFL.PanelSectionRow, {children: SP_JSX.jsx("div", {style: hintStyle, children: "正在读取系统组件…"})})
+                ]
             }),
             SP_JSX.jsxs(DFL.PanelSection, {
                 title: "插件介绍",
